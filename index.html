@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tra cứu đáp án Sudocu</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .sudoku-grid {
+            display: grid;
+            grid-template-columns: repeat(9, 1fr);
+            border: 4px solid #000;
+            background-color: #000;
+            gap: 1px;
+            width: 100%;
+            max-width: 450px;
+            aspect-ratio: 1/1;
+        }
+        .cell {
+            background: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        .cell input {
+            width: 100%;
+            height: 100%;
+            text-align: center;
+            border: none;
+            outline: none;
+            font-size: 1.6rem;
+            background: transparent;
+            transition: all 0.2s;
+            /* Mặc định cho số người dùng nhập */
+            color: #2563eb; 
+            font-weight: 500;
+        }
+        /* Số của đề bài: Đen đậm */
+        .cell input.fixed-val {
+            color: #000 !important;
+            font-weight: 900 !important;
+            background-color: #f8fafc;
+        }
+
+        .cell:nth-child(3n) { border-right: 2px solid #000; }
+        .cell:nth-child(9n) { border-right: none; }
+        .cell:nth-child(n+19):nth-child(-n+27),
+        .cell:nth-child(n+46):nth-child(-n+54) { border-bottom: 2px solid #000; }
+        
+        .input-error { background-color: #fee2e2 !important; color: #ef4444 !important; }
+        .input-correct { background-color: #f0fdf4 !important; }
+        
+        .status-panel {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            max-height: 0;
+            overflow: hidden;
+            opacity: 0;
+        }
+        .status-panel.active {
+            max-height: 200px;
+            opacity: 1;
+            margin-top: 1.5rem;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen p-4 md:p-8 font-sans">
+
+    <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+        
+        <!-- Nhận diện ảnh -->
+        <div class="bg-white p-8 rounded-[2rem] shadow-2xl border border-slate-200">
+            <h1 class="text-3xl font-black text-slate-900 mb-2 uppercase tracking-tighter">Sudoku <span class="text-indigo-600">Vision AI</span></h1>
+            <p class="text-slate-500 text-sm mb-6">Chụp ảnh để AI quét toàn bộ các số và kiểm tra logic.</p>
+
+            <div class="space-y-5">
+                <div class="relative group">
+                    <input type="file" id="imageInput" accept="image/*" class="hidden" onchange="handleImage(event)">
+                    <label for="imageInput" class="flex flex-col items-center justify-center w-full h-64 border-4 border-dashed border-slate-200 rounded-3xl hover:border-indigo-400 hover:bg-indigo-50 transition-all cursor-pointer overflow-hidden">
+                        <div id="uploadPrompt" class="text-center">
+                            <svg class="w-16 h-16 text-slate-300 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                            <span class="text-slate-400 font-bold">Chạm để chụp hoặc tải ảnh</span>
+                        </div>
+                        <img id="imagePreview" class="hidden w-full h-full object-contain">
+                    </label>
+                </div>
+
+                <button id="scanBtn" onclick="scanSudoku()" class="w-full bg-slate-900 text-white py-5 rounded-2xl font-black text-xl hover:bg-black active:scale-95 transition-all shadow-xl">
+                    QUÉT TẤT CẢ CÁC SỐ
+                </button>
+            </div>
+
+            <div id="statusPanel" class="status-panel p-5 rounded-2xl border-2 flex items-center gap-4">
+                <div id="statusIcon" class="w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0"></div>
+                <div>
+                    <h3 id="statusTitle" class="font-black text-lg"></h3>
+                    <p id="statusDesc" class="text-sm opacity-80"></p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bảng Sudoku -->
+        <div class="bg-white p-8 rounded-[2rem] shadow-2xl border border-slate-200">
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="font-black text-slate-400 uppercase tracking-widest text-xs italic">Sudoku Digital Engine</h2>
+                <div class="flex gap-2">
+                    <button onclick="setAsFixed()" class="text-[10px] bg-slate-100 px-2 py-1 rounded font-bold hover:bg-slate-200">KHOÁ ĐỀ BÀI</button>
+                    <button onclick="resetBoard()" class="text-[10px] bg-red-50 text-red-500 px-2 py-1 rounded font-bold hover:bg-red-100">XOÁ HẾT</button>
+                </div>
+            </div>
+
+            <div id="sudokuGrid" class="sudoku-grid mx-auto mb-8"></div>
+
+            <div class="grid grid-cols-2 gap-4">
+                <button onclick="validatePlayerMoves()" class="bg-indigo-600 text-white py-5 rounded-2xl font-black text-lg hover:bg-indigo-700 active:scale-95 transition-all shadow-lg shadow-indigo-100">
+                    SOÁT LỖI SAI
+                </button>
+                <button onclick="showFullSolution()" class="bg-emerald-600 text-white py-5 rounded-2xl font-black text-lg hover:bg-emerald-700 active:scale-95 transition-all shadow-lg shadow-emerald-100">
+                    XEM ĐÁP ÁN
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const apiKey = ""; // API Key tự động được nạp
+        let solvedGrid = null;
+
+        function createGrid() {
+            const grid = document.getElementById('sudokuGrid');
+            grid.innerHTML = '';
+            for (let i = 0; i < 81; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.inputMode = 'numeric';
+                input.maxLength = 1;
+                input.oninput = (e) => {
+                    e.target.value = e.target.value.replace(/[^1-9]/g, '');
+                    e.target.classList.remove('input-error', 'input-correct');
+                    updateStatus('info', 'Đang chỉnh sửa', 'Hãy nhấn Soát lỗi sau khi hoàn thành.');
+                };
+                cell.appendChild(input);
+                grid.appendChild(cell);
+            }
+        }
+
+        function handleImage(e) {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    document.getElementById('imagePreview').src = event.target.result;
+                    document.getElementById('imagePreview').classList.remove('hidden');
+                    document.getElementById('uploadPrompt').classList.add('hidden');
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        async function scanSudoku() {
+            const img = document.getElementById('imagePreview');
+            if (!img.src) return updateStatus('error', 'Thiếu ảnh', 'Vui lòng chọn hoặc chụp ảnh bảng Sudoku.');
+
+            const btn = document.getElementById('scanBtn');
+            btn.disabled = true;
+            updateStatus('info', 'AI Vision', 'Đang quét toàn bộ các số trong ảnh...', true);
+
+            try {
+                const base64 = img.src.split(',')[1];
+                const prompt = "Analyze the Sudoku grid in this image. Detect ALL numbers present. Return a JSON: { 'grid': [[row1], [row2], ...] }. Use 0 for empty cells. Note: Capturing player-written numbers is allowed as the user wants to check their current board state.";
+
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: prompt }, { inlineData: { mimeType: "image/png", data: base64 } }] }],
+                        generationConfig: { responseMimeType: "application/json" }
+                    })
+                });
+
+                const data = await response.json();
+                const grid = JSON.parse(data.candidates[0].content.parts[0].text).grid;
+                applyGridToUI(grid);
+                updateStatus('success', 'Quét hoàn tất', 'Đã nhận diện các số. Các số mặc định có màu đen.');
+            } catch (err) {
+                updateStatus('error', 'Lỗi quét', 'Không thể đọc dữ liệu. Thử chụp ảnh thẳng và rõ nét hơn.');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        function applyGridToUI(grid) {
+            const inputs = document.querySelectorAll('.cell input');
+            grid.flat().forEach((val, i) => {
+                inputs[i].value = val !== 0 ? val : '';
+                if (val !== 0) {
+                    inputs[i].classList.add('fixed-val');
+                    inputs[i].readOnly = true;
+                } else {
+                    inputs[i].classList.remove('fixed-val');
+                    inputs[i].readOnly = false;
+                }
+            });
+            // Tính toán lời giải dựa trên các số đã quét (được coi là đề bài gốc)
+            solvedGrid = solveSudoku(grid);
+        }
+
+        function setAsFixed() {
+            const inputs = document.querySelectorAll('.cell input');
+            let board = [];
+            let row = [];
+            inputs.forEach((input, i) => {
+                if (input.value !== '') {
+                    input.classList.add('fixed-val');
+                    input.readOnly = true;
+                }
+                row.push(input.value === '' ? 0 : parseInt(input.value));
+                if ((i + 1) % 9 === 0) {
+                    board.push(row);
+                    row = [];
+                }
+            });
+            solvedGrid = solveSudoku(board);
+            updateStatus('success', 'Đã khóa đề', 'Bắt đầu giải thôi! Các số bạn điền tiếp theo sẽ có màu xanh.');
+        }
+
+        function solveSudoku(grid) {
+            let board = grid.map(r => [...r]);
+            const isSafe = (b, r, c, n) => {
+                for (let x = 0; x < 9; x++) if (b[r][x] === n || b[x][c] === n) return false;
+                let sR = r - r % 3, sC = c - c % 3;
+                for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (b[i+sR][j+sC] === n) return false;
+                return true;
+            };
+            const solve = () => {
+                for (let r = 0; r < 9; r++) {
+                    for (let c = 0; c < 9; c++) {
+                        if (board[r][c] === 0) {
+                            for (let n = 1; n <= 9; n++) {
+                                if (isSafe(board, r, c, n)) {
+                                    board[r][c] = n;
+                                    if (solve()) return true;
+                                    board[r][c] = 0;
+                                }
+                            }
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            };
+            return solve() ? board : null;
+        }
+
+        function validatePlayerMoves() {
+            if (!solvedGrid) {
+                // Thử giải từ trạng thái hiện tại nếu chưa có lời giải mẫu
+                const inputs = document.querySelectorAll('.cell input');
+                let currentBoard = [];
+                let row = [];
+                inputs.forEach((input, i) => {
+                    row.push(input.value === '' ? 0 : parseInt(input.value));
+                    if ((i+1)%9===0) { currentBoard.push(row); row = []; }
+                });
+                solvedGrid = solveSudoku(currentBoard);
+                if (!solvedGrid) return updateStatus('error', 'Không thể giải', 'Bảng hiện tại đang có mâu thuẫn logic.');
+            }
+
+            const inputs = document.querySelectorAll('.cell input');
+            let errorCount = 0;
+            let filledCount = 0;
+            let totalToFill = 81;
+
+            inputs.forEach((input, i) => {
+                const val = input.value === '' ? 0 : parseInt(input.value);
+                const r = Math.floor(i / 9);
+                const c = i % 9;
+
+                if (val !== 0) {
+                    filledCount++;
+                    if (val !== solvedGrid[r][c]) {
+                        input.classList.add('input-error');
+                        errorCount++;
+                    } else {
+                        input.classList.add('input-correct');
+                    }
+                }
+            });
+
+            if (errorCount > 0) {
+                updateStatus('error', 'Phát hiện lỗi', `Có ${errorCount} vị trí chưa chính xác. Hãy kiểm tra các ô màu đỏ.`);
+            } else if (filledCount === 81) {
+                updateStatus('success', 'Tuyệt vời!', 'Bạn đã giải đúng tất cả các ô! Chúc mừng.');
+            } else {
+                updateStatus('success', 'Chính xác', 'Các số bạn đã điền đều đúng logic. Tiếp tục nhé!');
+            }
+        }
+
+        function showFullSolution() {
+            if (!solvedGrid) return updateStatus('error', 'Lỗi', 'Không tìm thấy lời giải cho bảng này.');
+            const inputs = document.querySelectorAll('.cell input');
+            solvedGrid.flat().forEach((val, i) => {
+                if (!inputs[i].classList.contains('fixed-val')) {
+                    inputs[i].value = val;
+                    inputs[i].classList.add('input-correct');
+                }
+            });
+            updateStatus('info', 'Đã giải xong', 'Toàn bộ đáp án đã được hiển thị.');
+        }
+
+        function updateStatus(type, title, desc, loading = false) {
+            const panel = document.getElementById('statusPanel');
+            const icon = document.getElementById('statusIcon');
+            const tEl = document.getElementById('statusTitle');
+            const dEl = document.getElementById('statusDesc');
+
+            panel.classList.add('active');
+            tEl.innerText = title;
+            dEl.innerText = desc;
+
+            const config = {
+                success: { bg: 'bg-emerald-100', text: 'text-emerald-700', border: 'border-emerald-200', icon: '✓' },
+                error: { bg: 'bg-red-100', text: 'text-red-700', border: 'border-red-200', icon: '!' },
+                info: { bg: 'bg-indigo-100', text: 'text-indigo-700', border: 'border-indigo-200', icon: 'i' }
+            };
+
+            const s = config[type];
+            panel.className = `status-panel p-5 rounded-2xl border-2 flex items-center gap-4 active ${s.bg} ${s.border} ${s.text}`;
+            icon.className = `w-12 h-12 rounded-full flex items-center justify-center flex-shrink-0 font-black text-xl bg-white shadow-sm`;
+            icon.innerText = s.icon;
+            if (loading) icon.classList.add('animate-bounce');
+            else icon.classList.remove('animate-bounce');
+        }
+
+        function resetBoard() {
+            createGrid();
+            solvedGrid = null;
+            document.getElementById('statusPanel').classList.remove('active');
+        }
+
+        createGrid();
+    </script>
+</body>
+</html>
